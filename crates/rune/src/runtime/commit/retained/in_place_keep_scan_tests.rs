@@ -5,7 +5,9 @@
 
 use super::DT;
 use crate::runtime::paint::PaintSlotExt as _;
-use crate::{Color, Cx, El, Env, RetainedRegion, Runtime, TextEdit, TextStyle, col, el, text_input};
+use crate::{
+    Color, Cx, El, Env, GrowthSpec, RetainedRegion, Runtime, ScrollSpec, TextEdit, TextStyle, col, el, text_input,
+};
 
 fn node_idx<S: 'static>(rt: &Runtime<S>, key: &str) -> usize {
     rt.core()
@@ -277,6 +279,47 @@ fn full_buffer_retained_splice_cloned_input_span_stays_excluded_from_clean_spans
             assert!(k.recs[tail_idx].keep(), "{label}: tail kept");
             assert_eq!(rt.paint_keep_mismatches(), 0, "{label}: mismatches");
             assert_instances_bit_identical(rt.instances(), rt_full.instances(), &label);
+        }
+    }
+}
+
+#[test]
+fn virtual_lists_in_reused_slots_stop_the_clean_span_scan() {
+    #[derive(Default)]
+    struct S {
+        rows: usize,
+        lists: usize,
+    }
+
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let rows = (0..s.rows).map(|i| el().key(format!("row-{i}")).size(80.0, 4.0));
+        let lists = (0..s.lists).map(|list| {
+            let rows = col().key(format!("list-{list}")).w_full().growth(GrowthSpec::default()).virtual_rows(
+                50,
+                20.0,
+                |_: &S, i| format!("item-{i}").into(),
+                |_: &S, _| el().w_full().h(20.0).fill(Color::WHITE),
+            );
+            col().key(format!("scroll-{list}")).size(200.0, 100.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+        });
+        let hover = el().key("hover").size(40.0, 40.0).fill(Color::BLACK).hover(Color::WHITE);
+        col().key("root").size(600.0, 600.0).child(col().key("rows").children(rows)).children(lists).child(hover)
+    }
+
+    let mut rt = Runtime::new(S { rows: 40, ..S::default() }, view, (600.0, 600.0), Env { system_dark: true, scale: 1.0 });
+    let changes: [fn(&mut S); 4] = [|_| {}, |s| s.lists = 1, |s| s.rows = 2, |s| s.lists = 2];
+    for change in changes {
+        rt.update(|s, _| change(s));
+        for _ in 0..40 {
+            rt.frame(DT);
+        }
+    }
+    assert!(node_idx(&rt, "list-1") < node_idx(&rt, "list-0"), "the second list reuses an earlier slot");
+
+    for at in [[10.0, 220.0], [500.0, 500.0], [10.0, 220.0]] {
+        rt.pointer_move(at[0], at[1]);
+        for _ in 0..20 {
+            rt.frame(DT);
         }
     }
 }

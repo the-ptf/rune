@@ -694,9 +694,13 @@ impl ModalScope {
                 }
             }
         }
-        let paint_pos = |idx: usize| -> usize {
-            paint_ranks.get(&idx).copied().filter(|&pos| pos != usize::MAX).unwrap_or(idx)
-        };
+        if all.len() >= 2 && (paint_ranks.is_empty() || paint_ranks.values().any(|&pos| pos == usize::MAX)) {
+            paint_ranks.clear();
+            for (pos, (i, _)) in tree.walk_nodes().enumerate() {
+                if all.iter().any(|&(idx, _)| idx == i) { paint_ranks.insert(i, pos); }
+            }
+        }
+        let paint_pos = |idx: usize| -> usize { paint_ranks.get(&idx).copied().unwrap_or(idx) };
         let ctx = ModalBuildCtx::new(tree, key_index, summary, fresh_indices, is_exiting, is_unmounted, is_self_exiting, is_self_unmounted);
         let window_modal = pick_top_window_modal(tree, &all, key_index, &paint_pos, is_exiting, is_unmounted);
         let by_host = query::resolve_modals_by_host_indexed(tree, &all, key_index, &paint_pos, is_exiting, is_unmounted);

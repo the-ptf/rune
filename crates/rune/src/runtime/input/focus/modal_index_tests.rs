@@ -719,3 +719,42 @@ fn native_view_occupancy_partial_group_dedup_forced_ring_and_nan_opacity() {
     assert_eq!(keys_of(&rt, &full), vec!["plain", "b", "nv-a-last"]);
     assert_eq!(keys_of(&rt, &rt.core().filtered_tab_order(&clamp_ctx)), vec!["b"]);
 }
+
+#[test]
+fn front_modal_in_a_reused_slot_takes_escape() {
+    #[derive(Default)]
+    struct S {
+        rows: usize,
+        back: bool,
+        front: bool,
+        log: Vec<&'static str>,
+    }
+
+    fn view(s: &S, _: &mut Cx<S>) -> El {
+        let rows = (0..s.rows).map(|i| el().key(format!("row-{i}")).size(80.0, 4.0));
+        let mut root = el().key("root").size(800.0, 600.0).child(col().key("list").children(rows));
+        if s.back {
+            let close = |s: &mut S, _: &mut Tx| s.log.push("back");
+            root = root.child(el().key("back").absolute(0.0, 0.0).size(400.0, 400.0).modal_tx(false, close));
+        }
+        if s.front {
+            let close = |s: &mut S, _: &mut Tx| s.log.push("front");
+            root = root.child(el().key("front").absolute(50.0, 50.0).size(200.0, 200.0).modal_tx(false, close));
+        }
+        root
+    }
+
+    let env = Env { system_dark: true, scale: 1.0 };
+    let mut rt = Runtime::new(S { rows: 20, ..S::default() }, view, (800.0, 600.0), env);
+    let changes: [fn(&mut S); 4] = [|_| {}, |s| s.back = true, |s| s.rows = 5, |s| s.front = true];
+    for change in changes {
+        rt.update(|s, _| change(s));
+        for _ in 0..40 {
+            rt.frame(0.016);
+        }
+    }
+    assert!(slot_of(&rt, "front") < slot_of(&rt, "back"), "the front modal reuses an earlier slot");
+
+    send(&mut rt, Key::Escape);
+    assert_eq!(rt.state.log, ["front"]);
+}

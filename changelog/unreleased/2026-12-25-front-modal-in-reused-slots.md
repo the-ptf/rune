@@ -1,0 +1,1 @@
+- Fix two orderings that took node slot numbers for tree order, which reused slots no longer follow. With two sibling modals open, Escape, focus and clicks now go to the front one even before it has a place in the paint order (#11879). Kept paint also stops at every virtual list again when their slots don't ascend (#11867).
